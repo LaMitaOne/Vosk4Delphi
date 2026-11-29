@@ -54,3 +54,5 @@ end;
 - **Vosk API:** Apache-2.0 License https://github.com/alphacep/vosk-api     
      
 **Compiled Win64 EXE, DLLs, and sample project included.**
+
+Part of Yutani C.H.A.O.S. https://github.com/LaMitaOne/Yutani.CHAOS    

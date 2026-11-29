@@ -2,9 +2,9 @@
 Fast, 100% offline Speech-to-Text (Vosk STT) wrapper for Delphi 11/12/13 (Win64) — threaded PCM streaming, zero-crash delayed DLL loading, and VCL microphone demo.
             
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/LaMitaOne/Vosk4Delphi)    
-      
-making standalone sample atm - upload it soon....     
-     
+    
+<img height="400" alt="Unbenannt" src="https://github.com/user-attachments/assets/6421332f-2dae-4805-8c33-7c6122a7683d" />
+            
 ## Features
 
 - **100% Offline & Local:** Runs Kaldi/Vosk speech recognition models completely on your CPU without internet or cloud APIs.

@@ -3,6 +3,7 @@ unit Yutani.Audio.Vosk;
  *  Yutani.Audio.Vosk - Offline Speech-to-Text via libvosk.dll
  *------------------------------------------------------------------------------
  *  Version: 1.0
+ *  Author : Lara Miriam Tamy Reschke / LamitaOne
  *
  *  Self-contained Vosk wrapper for the Yutani avatar project. Loads
  *  'libvosk.dll' dynamically (LoadLibrary / GetProcAddress) with a clean
@@ -36,7 +37,7 @@ unit Yutani.Audio.Vosk;
 interface
 
 uses
-  System.SysUtils, System.JSON, Winapi.Windows;
+  System.SysUtils, System.JSON, System.Math, Winapi.Windows;
 
 const
   VOSK_LIB = 'libvosk.dll';
@@ -55,16 +56,19 @@ type
 
   vosk_recognizer = Pointer;
   // Event signatures. NOTE: fired from the audio/capture thread!
+
   TVoskTextEvent = procedure(Sender: TObject; const AText: string) of object;
 
   TVoskErrorEvent = procedure(Sender: TObject; const AMsg: string) of object;
   { Exception raised only for programming errors (wrong constructor usage).
       Missing DLL / missing model are NOT raised - see TYutaniVoskSTT.Available. }
+
   EVoskError = class(Exception);
   { TYutaniVoskSTT - offline speech recognizer built on libvosk.dll.
       If the DLL or the model directory is missing, the object is created
       inactive (Available = False) instead of raising, so the avatar can run
       without speech input. }
+
   TYutaniVoskSTT = class(TObject)
   private
     type
@@ -192,12 +196,15 @@ type
   end;
 { True if 'libvosk.dll' was found and every required entry point could be
   resolved. Safe to call before creating any TYutaniVoskSTT instance. }
+
 function VoskLibraryAvailable: Boolean;
 { Human readable reason when VoskLibraryAvailable is False ('' when fine). }
+
 function VoskLibraryStatus: string;
 { Converts a UTF-8 null-terminated C string (PAnsiChar) to a Delphi string.
   Vosk returns UTF-8 encoded JSON, so plain string(PAnsiChar) would corrupt
   non-ASCII characters (e.g. umlauts). }
+
 function VoskUtf8ToStr(const P: PAnsiChar): string;
 
 implementation
@@ -212,29 +219,40 @@ end;
 
 class destructor TYutaniVoskSTT.Destroy;
 begin
-  EnterCriticalSection(FModuleLock);
-  try
-    if FModule <> 0 then
-    begin
-      FreeLibrary(FModule);
-      FModule := 0;
-    end;
-    FModuleLoaded := False;
-    _vosk_set_log_level := nil;
-    _vosk_model_new := nil;
-    _vosk_model_free := nil;
-    _vosk_recognizer_new := nil;
-    _vosk_recognizer_free := nil;
-    _vosk_recognizer_accept_waveform := nil;
-    _vosk_recognizer_partial_result := nil;
-    _vosk_recognizer_result := nil;
-    _vosk_recognizer_final_result := nil;
-    _vosk_recognizer_reset := nil;
-  finally
-    LeaveCriticalSection(FModuleLock);
-  end;
+  if FModule <> 0 then
+    FreeLibrary(FModule);
   DeleteCriticalSection(FModuleLock);
 end;
+
+
+destructor TYutaniVoskSTT.Destroy;
+var
+  SavedExMask: TArithmeticExceptionMask;
+begin
+  EnterCriticalSection(FLock);
+  try
+    SavedExMask := SetExceptionMask(exAllArithmeticExceptions);
+    try
+      if (FRecognizer <> nil) and Assigned(_vosk_recognizer_free) then
+      begin
+        _vosk_recognizer_free(FRecognizer);
+        FRecognizer := nil;
+      end;
+      if (FModel <> nil) and Assigned(_vosk_model_free) then
+      begin
+        _vosk_model_free(FModel);
+        FModel := nil;
+      end;
+    finally
+      SetExceptionMask(SavedExMask);
+    end;
+  finally
+    LeaveCriticalSection(FLock);
+  end;
+  DeleteCriticalSection(FLock);
+  inherited Destroy;
+end;
+
 
 class procedure TYutaniVoskSTT.EnsureModuleLoaded;
 var
@@ -348,6 +366,8 @@ end;
 // =============================================================================
 
 constructor TYutaniVoskSTT.Create(const AModelPath: string; ASampleRate: Integer; ALogLevel: Integer);
+var
+  SavedExMask: TArithmeticExceptionMask;
 begin
   inherited Create;
   InitializeCriticalSection(FLock);
@@ -366,45 +386,33 @@ begin
     Exit;
   end;
 
-  if Assigned(_vosk_set_log_level) then
-    _vosk_set_log_level(ALogLevel);
+  SavedExMask := SetExceptionMask(exAllArithmeticExceptions);
+  try
+    if Assigned(_vosk_set_log_level) then
+      _vosk_set_log_level(ALogLevel);
 
-  FModel := _vosk_model_new(PAnsiChar(AnsiString(AModelPath)));
-  if FModel = nil then
-  begin
-    SetInactive(Format('vosk_model_new failed for "%s" (incompatible or ' + 'corrupt model?)', [AModelPath]));
-    Exit;
-  end;
+    FModel := _vosk_model_new(PAnsiChar(UTF8Encode(AModelPath)));
+    if FModel = nil then
+    begin
+      SetInactive(Format('vosk_model_new failed for "%s" (incompatible or corrupt model?)', [AModelPath]));
+      Exit;
+    end;
 
-  FRecognizer := _vosk_recognizer_new(FModel, Single(FSampleRate));
-  if FRecognizer = nil then
-  begin
-    _vosk_model_free(FModel);
-    FModel := nil;
-    SetInactive(Format('vosk_recognizer_new failed (%d Hz)', [FSampleRate]));
-    Exit;
+    FRecognizer := _vosk_recognizer_new(FModel, Single(FSampleRate));
+    if FRecognizer = nil then
+    begin
+      _vosk_model_free(FModel);
+      FModel := nil;
+      SetInactive(Format('vosk_recognizer_new failed (%d Hz)', [FSampleRate]));
+      Exit;
+    end;
+  finally
+    SetExceptionMask(SavedExMask);
   end;
 
   FActive := True;
 end;
 
-destructor TYutaniVoskSTT.Destroy;
-begin
-  EnterCriticalSection(FLock);
-  try
-    if (FRecognizer <> nil) and Assigned(_vosk_recognizer_free) then
-      _vosk_recognizer_free(FRecognizer);
-    FRecognizer := nil;
-    if (FModel <> nil) and Assigned(_vosk_model_free) then
-      _vosk_model_free(FModel);
-    FModel := nil;
-    FActive := False;
-  finally
-    LeaveCriticalSection(FLock);
-    DeleteCriticalSection(FLock);
-  end;
-  inherited Destroy;
-end;
 
 procedure TYutaniVoskSTT.SetInactive(const AReason: string);
 begin
@@ -436,6 +444,7 @@ var
   Res: Integer;
   JsonPtr: PAnsiChar;
   IsFinal: Boolean;
+  SavedExMask: TArithmeticExceptionMask;
 begin
   if (Data = nil) or (ByteCount <= 0) then
     Exit;
@@ -450,34 +459,40 @@ begin
     if (FRecognizer = nil) or (not Assigned(_vosk_recognizer_accept_waveform)) then
       Exit;
 
-    Res := _vosk_recognizer_accept_waveform(FRecognizer, PAnsiChar(Data), ByteCount);
-    if Res < 0 then
-    begin
-      // Exception inside Vosk: recover by resetting the recognizer.
-      if Assigned(_vosk_recognizer_reset) then
-        _vosk_recognizer_reset(FRecognizer);
-      LeaveCriticalSection(FLock);
-      try
-        DoError('vosk_recognizer_accept_waveform failed (' + IntToStr(Res) + ') - recognizer reset');
-      finally
-        EnterCriticalSection(FLock);
+    SavedExMask := SetExceptionMask(exAllArithmeticExceptions);
+    try
+      Res := _vosk_recognizer_accept_waveform(FRecognizer, PAnsiChar(Data), ByteCount);
+      if Res < 0 then
+      begin
+        // Exception inside Vosk: recover by resetting the recognizer.
+        if Assigned(_vosk_recognizer_reset) then
+          _vosk_recognizer_reset(FRecognizer);
+        LeaveCriticalSection(FLock);
+        try
+          DoError('vosk_recognizer_accept_waveform failed (' + IntToStr(Res) + ') - recognizer reset');
+        finally
+          EnterCriticalSection(FLock);
+        end;
+        Exit;
       end;
-      Exit;
+
+      // Res = 1: end of utterance detected (silence) -> full result,
+      // Res = 0: decoding continues -> partial result.
+      IsFinal := Res = 1;
+      if IsFinal then
+        JsonPtr := _vosk_recognizer_result(FRecognizer)
+      else
+        JsonPtr := _vosk_recognizer_partial_result(FRecognizer);
+
+      ParseAndFire(JsonPtr, IsFinal);
+    finally
+      SetExceptionMask(SavedExMask);
     end;
-
-    // Res = 1: end of utterance detected (silence) -> full result,
-    // Res = 0: decoding continues -> partial result.
-    IsFinal := Res = 1;
-    if IsFinal then
-      JsonPtr := _vosk_recognizer_result(FRecognizer)
-    else
-      JsonPtr := _vosk_recognizer_partial_result(FRecognizer);
-
-    ParseAndFire(JsonPtr, IsFinal);
   finally
     LeaveCriticalSection(FLock);
   end;
 end;
+
 
 procedure TYutaniVoskSTT.Reset;
 begin
@@ -495,24 +510,27 @@ end;
 procedure TYutaniVoskSTT.Flush;
 var
   JsonPtr: PAnsiChar;
+  SavedExMask: TArithmeticExceptionMask;
 begin
   if not GetAvailable then
     Exit;
+
   EnterCriticalSection(FLock);
   try
     if (FRecognizer = nil) or (not Assigned(_vosk_recognizer_final_result)) then
       Exit;
-    JsonPtr := _vosk_recognizer_final_result(FRecognizer);
-    ParseAndFire(JsonPtr, True);
-    // final_result flushes the pipeline; reset so the next utterance
-    // starts from a clean state.
-    if Assigned(_vosk_recognizer_reset) then
-      _vosk_recognizer_reset(FRecognizer);
+
+    SavedExMask := SetExceptionMask(exAllArithmeticExceptions);
+    try
+      JsonPtr := _vosk_recognizer_final_result(FRecognizer);
+      ParseAndFire(JsonPtr, True);
+    finally
+      SetExceptionMask(SavedExMask);
+    end;
   finally
     LeaveCriticalSection(FLock);
   end;
 end;
-
 procedure TYutaniVoskSTT.ParseAndFire(const AJsonPtr: PAnsiChar; IsFinal: Boolean);
 var
   Json: TJSONValue;

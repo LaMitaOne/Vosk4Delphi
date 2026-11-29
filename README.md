@@ -3,7 +3,7 @@ Fast, 100% offline Speech-to-Text (Vosk STT) wrapper for Delphi 11/12/13 (Win64)
             
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/LaMitaOne/Vosk4Delphi)    
       
-making standalon sample atm - upload it soon....     
+making standalone sample atm - upload it soon....     
      
 ## Features
 
@@ -51,6 +51,6 @@ end;
 ## License     
       
 - **`Yutani.Audio.Vosk` & Demo:** MIT License     
-- **Vosk API:** Apache-2.0 License https://github.com](https://github.com/alphacep/vosk-api     
+- **Vosk API:** Apache-2.0 License https://github.com/alphacep/vosk-api     
      
 **Compiled Win64 EXE, DLLs, and sample project included.**

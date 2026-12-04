@@ -1,5 +1,8 @@
 # Vosk4Delphi
 Fast, 100% offline Speech-to-Text (Vosk STT) wrapper for Delphi 11/12/13 (Win64) — threaded PCM streaming, zero-crash delayed DLL loading, and VCL microphone demo.
+     
+Looking for offline neural Text-to-Speech to pair with Vosk? Check out Delphi-Piper-TTS for a complete offline voice assistant pipeline!   
+https://github.com/LaMitaOne/PiperTTS4Delphi     
             
 [![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/LaMitaOne/Vosk4Delphi)    
     
